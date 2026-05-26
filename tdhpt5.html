@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mô phỏng Thuyết động học phân tử 3D</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1a1a1a;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 75vh;
+            position: relative;
+        }
+
+        #controls {
+            width: 100vw;
+            height: 25vh;
+            background-color: #2d2d2d;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            box-shadow: 0 -5px 15px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        .control-group {
+            text-align: center;
+            background: #3d3d3d;
+            padding: 15px 25px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+
+        h3 {
+            margin-top: 0;
+            margin-bottom: 10px;
+            color: #00adb5;
+        }
+
+        .btn {
+            background-color: #00adb5;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            font-weight: bold;
+            margin: 5px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.1s;
+        }
+
+        .btn:hover {
+            background-color: #00e5ff;
+        }
+
+        .btn:active {
+            transform: scale(0.95);
+        }
+
+        .btn-danger { background-color: #ff2e63; }
+        .btn-danger:hover { background-color: #ff577f; }
+
+        .btn-success { background-color: #28a745; }
+        .btn-success:hover { background-color: #218838; }
+
+        .value-display {
+            font-size: 24px;
+            font-weight: bold;
+            margin: 10px 0;
+            font-family: monospace;
+        }
+
+        #info-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            pointer-events: none;
+            border: 1px solid #00adb5;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <div id="info-panel">
+            <h2>Thuyết Động Học Phân Tử</h2>
+            <p>• Nhiệt độ tăng ➔ Động năng tăng ➔ Phân tử chuyển động nhanh hơn.</p>
+            <p>• Số lượng tăng ➔ Mật độ va chạm tăng ➔ Áp suất tăng.</p>
+        </div>
+    </div>
+
+    <div id="controls">
+        <div class="control-group">
+            <h3>Nhiệt Độ (Động Năng)</h3>
+            <div class="value-display"><span id="temp-val">300</span> K</div>
+            <button class="btn btn-danger" onclick="changeTemperature(-50)">Giảm -50K</button>
+            <button class="btn btn-success" onclick="changeTemperature(50)">Tăng +50K</button>
+        </div>
+
+        <div class="control-group">
+            <h3>Số Lượng Phân Tử</h3>
+            <div class="value-display"><span id="count-val">50</span> hạt</div>
+            <button class="btn btn-danger" onclick="changeMoleculeCount(-10)">Bớt -10 Hạt</button>
+            <button class="btn btn-success" onclick="changeMoleculeCount(10)">Thêm +10 Hạt</button>
+        </div>
+    </div>
+
+    <script>
+        // --- Cấu hình mô phỏng ---
+        let temperature = 300; // Kelvin
+        let targetMoleculeCount = 50;
+        const BOX_SIZE = 30; // Kích thước hộp lập phương chứa khí
+        const MOLECULE_RADIUS = 0.5;
+        
+        let scene, camera, renderer;
+        let molecules = [];
+        
+        // Khởi tạo môi trường 3D
+        function init() {
+            const container = document.getElementById('canvas-container');
+            
+            // 1. Tạo Scene (Sân khấu)
+            scene = new THREE.Scene();
+            
+            // 2. Tạo Camera (Góc nhìn)
+            camera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
+            camera.position.set(25, 25, 45);
+            camera.lookAt(0, 0, 0);
+            
+            // 3. Tạo Renderer (Trình hiển thị)
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            container.appendChild(renderer.domElement);
+            
+            // 4. Ánh sáng
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(20, 40, 20);
+            scene.add(directionalLight);
+            
+            // 5. Tạo hộp chứa trong suốt
+            const boxGeometry = new THREE.BoxGeometry(BOX_SIZE, BOX_SIZE, BOX_SIZE);
+            const boxEdges = new THREE.EdgesGeometry(boxGeometry);
+            const boxLine = new THREE.LineSegments(boxEdges, new THREE.LineBasicMaterial({ color: 0x00adb5, linewidth: 2 }));
+            scene.add(boxLine);
+            
+            // Thêm các mặt kính mờ cho hộp để dễ nhìn không gian 3D
+            const boxMaterial = new THREE.MeshBasicMaterial({
+                color: 0x00adb5,
+                transparent: true,
+                opacity: 0.05,
+                side: THREE.BackSide
+            });
+            const boxMesh = new THREE.Mesh(boxGeometry, boxMaterial);
+            scene.add(boxMesh);
+            
+            // 6. Tạo các phân tử ban đầu
+            adjustMolecules();
+            
+            // Lắng nghe sự kiện đổi kích thước màn hình
+            window.addEventListener('resize', onWindowResize);
+            
+            // Bắt đầu vòng lặp hoạt họa
+            animate();
+        }
+        
+        // Hàm tạo một phân tử mới ngẫu nhiên
+        function createMolecule() {
+            const geometry = new THREE.SphereGeometry(MOLECULE_RADIUS, 16, 16);
+            // Màu sắc ngẫu nhiên cho sinh động
+            const material = new THREE.MeshPhongMaterial({ 
+                color: new THREE.Color(`hsl(${Math.random() * 360}, 80%, 60%)`),
+                shininess: 100 
+            });
+            const mesh = new THREE.Mesh(geometry, material);
+            
+            // Vị trí ngẫu nhiên bên trong hộp (tránh sát vách lúc khởi tạo)
+            const maxPos = (BOX_SIZE / 2) - MOLECULE_RADIUS - 0.5;
+            mesh.position.set(
+                (Math.random() - 0.5) * maxPos * 2,
+                (Math.random() - 0.5) * maxPos * 2,
+                (Math.random() - 0.5) * maxPos * 2
+            );
+            
+            scene.add(mesh);
+            
+            // Hướng vận tốc ngẫu nhiên (sẽ được nhân với độ lớn theo nhiệt độ sau)
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.acos((Math.random() * 2) - 1);
+            
+            return {
+                mesh: mesh,
+                vx: Math.sin(phi) * Math.cos(theta),
+                vy: Math.sin(phi) * Math.sin(theta),
+                vz: Math.cos(phi)
+            };
+        }
+        
+        // Điều chỉnh số lượng phân tử trên màn hình dựa theo biến targetMoleculeCount
+        function adjustMolecules() {
+            while (molecules.length < targetMoleculeCount) {
+                molecules.push(createMolecule());
+            }
+            while (molecules.length > targetMoleculeCount) {
+                const popped = molecules.pop();
+                scene.remove(popped.mesh);
+                popped.mesh.geometry.dispose();
+                popped.mesh.material.dispose();
+            }
+            document.getElementById('count-val').innerText = targetMoleculeCount;
+        }
+        
+        // Lấy tốc độ (độ lớn vận tốc) dựa trên nhiệt độ: v tỷ lệ thuận với căn bậc hai của T
+        function getSpeedFactor() {
+            return Math.sqrt(temperature / 300) * 0.4;
+        }
+        
+        // Vòng lặp cập nhật vật lý và vẽ lại màn hình
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const speed = getSpeedFactor();
+            const limit = BOX_SIZE / 2 - MOLECULE_RADIUS;
+            
+            // Cập nhật vị trí và xử lý va chạm với thành hộp
+            molecules.forEach(p => {
+                p.mesh.position.x += p.vx * speed;
+                p.mesh.position.y += p.vy * speed;
+                p.mesh.position.z += p.vz * speed;
+                
+                // Va chạm trục X
+                if (Math.abs(p.mesh.position.x) > limit) {
+                    p.mesh.position.x = Math.sign(p.mesh.position.x) * limit;
+                    p.vx *= -1;
+                }
+                // Va chạm trục Y
+                if (Math.abs(p.mesh.position.y) > limit) {
+                    p.mesh.position.y = Math.sign(p.mesh.position.y) * limit;
+                    p.vy *= -1;
+                }
+                // Va chạm trục Z
+                if (Math.abs(p.mesh.position.z) > limit) {
+                    p.mesh.position.z = Math.sign(p.mesh.position.z) * limit;
+                    p.vz *= -1;
+                }
+            });
+            
+            // Xoay nhẹ camera xung quanh hộp để tạo hiệu ứng không gian 3D động
+            const time = Date.now() * 0.0002;
+            camera.position.x = Math.cos(time) * 45;
+            camera.position.z = Math.sin(time) * 45;
+            camera.lookAt(0, 0, 0);
+            
+            renderer.render(scene, camera);
+        }
+        
+        // --- Các hàm xử lý sự kiện tương tác từ nút bấm ---
+        
+        window.changeTemperature = function(amount) {
+            temperature += amount;
+            if (temperature < 50) temperature = 50; // Giới hạn dưới để hạt không đứng im hoàn toàn
+            if (temperature > 1200) temperature = 1200; // Giới hạn trên tránh quá nhanh gấy lỗi đồ họa
+            document.getElementById('temp-val').innerText = temperature;
+        }
+        
+        window.changeMoleculeCount = function(amount) {
+            targetMoleculeCount += amount;
+            if (targetMoleculeCount < 10) targetMoleculeCount = 10;
+            if (targetMoleculeCount > 250) targetMoleculeCount = 250; // Giới hạn tránh giật lag máy
+            adjustMolecules();
+        }
+        
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+        
+        // Chạy ứng dụng
+        window.onload = init;
+    </script>
+</body>
+</html>
